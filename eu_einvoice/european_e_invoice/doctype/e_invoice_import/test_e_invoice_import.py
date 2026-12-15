@@ -15,6 +15,7 @@ from lxml.etree import fromstring
 from eu_einvoice.european_e_invoice.doctype.e_invoice_import.e_invoice_import import (
 	EInvoiceImport,
 	get_create_purchase_invoice_action,
+	get_xml_bytes,
 	is_ubl_xml,
 )
 
@@ -49,6 +50,24 @@ UNSUPPORTED_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 class TestEInvoiceImport(IntegrationTestCase):
+	def test_get_xml_bytes_reads_file_document(self):
+		file_doc = frappe.get_doc(
+			{"doctype": "File", "file_name": "einvoice-test.xml", "is_private": 1, "content": CII_INVOICE}
+		).insert(ignore_permissions=True)
+		self.addCleanup(file_doc.delete, ignore_permissions=True)
+		self.assertEqual(get_xml_bytes(file_doc.file_url), CII_INVOICE)
+
+	def test_get_xml_bytes_reads_file_not_on_disk(self):
+		# e.g. stored in S3 by frappe_s3_attachment: the URL is no local path
+		url = "/api/method/frappe_s3_attachment.controller.generate_file?key=site/private/AB_inv.xml&file_name=inv.xml"
+		file_doc = frappe._dict(file_name="inv.xml", get_content=lambda encodings=None: CII_INVOICE)
+		with (
+			patch.object(frappe.db, "get_value", return_value="file-1") as get_value,
+			patch.object(frappe, "get_doc", return_value=file_doc),
+		):
+			self.assertEqual(get_xml_bytes(url), CII_INVOICE)
+		get_value.assert_called_once_with("File", {"file_url": url}, "name")
+
 	def test_is_ubl_xml_detects_invoice_and_credit_note(self):
 		self.assertTrue(is_ubl_xml(fromstring(UBL_INVOICE)))
 		self.assertTrue(is_ubl_xml(fromstring(UBL_CREDIT_NOTE)))
