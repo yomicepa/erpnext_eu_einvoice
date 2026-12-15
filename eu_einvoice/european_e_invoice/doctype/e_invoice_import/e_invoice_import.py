@@ -522,7 +522,7 @@ def read_attachment(file_url: str) -> tuple[str, bytes]:
 			content = content.encode("utf-8")
 		return file_doc.file_name or file_url.split("?", 1)[0], content
 
-	path = relative_url_to_path(file_url)
+	path = relative_url_to_path(file_url)  # s3-safe: only for a URL without a File row
 	return path.name, path.read_bytes()
 
 
