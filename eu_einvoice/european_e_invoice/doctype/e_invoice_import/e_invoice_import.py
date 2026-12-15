@@ -482,9 +482,10 @@ def is_ubl_xml(root) -> bool:
 
 def get_xml_bytes(einvoice: str) -> bytes:
 	"""Reads the XML data from the attached XML or PDF file."""
-	file = relative_url_to_path(einvoice)
-	if file.suffix.lower() == ".pdf":
-		xml_filename, xml_bytes = get_xml_from_pdf(file.read_bytes(), check_xsd=False)
+	file_name, content = read_attachment(einvoice)
+	suffix = Path(file_name).suffix.lower()
+	if suffix == ".pdf":
+		xml_filename, xml_bytes = get_xml_from_pdf(content, check_xsd=False)
 		if not xml_bytes:
 			frappe.throw(
 				msg=_(
@@ -493,18 +494,36 @@ def get_xml_bytes(einvoice: str) -> bytes:
 				title=_("Not an E-Invoice"),
 				primary_action=get_create_purchase_invoice_action(),
 			)
-	elif file.suffix.lower() == ".xml":
-		xml_bytes = file.read_bytes()
+	elif suffix == ".xml":
+		xml_bytes = content
 	else:
 		frappe.throw(
 			msg=_(
 				"The format of the uploaded file ({0}) is not supported for E-Invoices. Please upload a valid E-Invoice file or create a regular Purchase Invoice manually instead."
-			).format(file.suffix),
+			).format(suffix),
 			title=_("Unsupported file format"),
 			primary_action=get_create_purchase_invoice_action(),
 		)
 
 	return xml_bytes
+
+
+def read_attachment(file_url: str) -> tuple[str, bytes]:
+	"""Return file name and bytes of an attachment.
+
+	Reads through the File document, so attachments that are not on the local disk
+	(for example stored in S3 by frappe_s3_attachment) work too.
+	"""
+	file_name = frappe.db.get_value("File", {"file_url": file_url}, "name")
+	if file_name:
+		file_doc = frappe.get_doc("File", file_name)
+		content = file_doc.get_content(encodings=[])  # no decoding: keep bytes
+		if isinstance(content, str):
+			content = content.encode("utf-8")
+		return file_doc.file_name or file_url.split("?", 1)[0], content
+
+	path = relative_url_to_path(file_url)
+	return path.name, path.read_bytes()
 
 
 def relative_url_to_path(url: str) -> Path:
